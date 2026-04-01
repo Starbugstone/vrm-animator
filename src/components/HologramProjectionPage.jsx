@@ -41,6 +41,7 @@ const DEFAULT_FRAMING_STATE = {
   height: 0,
   shift: 0,
 }
+const PROJECTION_LAYOUT_ROTATION_KEY = 'workspace.hologramProjectionLayoutRotation'
 
 function createEmptyProjectionState() {
   return {
@@ -315,6 +316,14 @@ export default function HologramProjectionPage() {
   const [connectionState, setConnectionState] = useState('waiting')
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isLeavingProjection, setIsLeavingProjection] = useState(false)
+  const [layoutQuarterTurns, setLayoutQuarterTurns] = useState(() => {
+    if (typeof window === 'undefined') {
+      return 0
+    }
+
+    const storedValue = Number(window.localStorage.getItem(PROJECTION_LAYOUT_ROTATION_KEY) || 0)
+    return Number.isFinite(storedValue) ? ((Math.round(storedValue) % 4) + 4) % 4 : 0
+  })
   const channelRef = useRef(null)
 
   const requestFullscreen = useCallback(async () => {
@@ -466,6 +475,14 @@ export default function HologramProjectionPage() {
     }
   }, [])
 
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    window.localStorage.setItem(PROJECTION_LAYOUT_ROTATION_KEY, String(layoutQuarterTurns))
+  }, [layoutQuarterTurns])
+
   const waitingMessage = useMemo(() => {
     if (connectionState === 'unsupported') {
       return 'This browser does not support BroadcastChannel. Open the projection tab in a current Chromium or Firefox build.'
@@ -495,6 +512,17 @@ export default function HologramProjectionPage() {
         <button
           type="button"
           onClick={() => {
+            setLayoutQuarterTurns((current) => (current + 1) % 4)
+          }}
+          aria-label="Rotate projection layout by 90 degrees"
+          title={`Rotate projection layout 90 degrees (current ${layoutQuarterTurns * 90}°)`}
+          className="rounded-full border border-cyan-300/25 bg-[rgba(5,12,18,0.82)] px-4 py-2 text-xs font-medium uppercase tracking-[0.18em] text-cyan-100 shadow-[0_18px_40px_rgba(0,0,0,0.32)] backdrop-blur transition hover:bg-[rgba(9,18,27,0.92)]"
+        >
+          Rotate 90°
+        </button>
+        <button
+          type="button"
+          onClick={() => {
             void exitProjectionMode()
           }}
           disabled={isLeavingProjection}
@@ -512,17 +540,25 @@ export default function HologramProjectionPage() {
           '--projection-panel-size': 'min(33.333vw, 33.333vh)',
         }}
       >
-        {PROJECTION_PANELS.map((panel) => (
-          <ProjectionPanel
-            key={panel.id}
-            panel={panel}
-            projectionState={projectionState}
-            runtimeEvent={runtimeEvent}
-          />
-        ))}
+        <div
+          className="absolute inset-0"
+          style={{
+            transform: `rotate(${layoutQuarterTurns * 90}deg)`,
+            transformOrigin: 'center center',
+          }}
+        >
+          {PROJECTION_PANELS.map((panel) => (
+            <ProjectionPanel
+              key={panel.id}
+              panel={panel}
+              projectionState={projectionState}
+              runtimeEvent={runtimeEvent}
+            />
+          ))}
 
-        <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center bg-black">
-          <div className="h-2 w-2 rounded-full bg-cyan-200 shadow-[0_0_12px_rgba(165,243,252,0.85)]" />
+          <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center bg-black">
+            <div className="h-2 w-2 rounded-full bg-cyan-200 shadow-[0_0_12px_rgba(165,243,252,0.85)]" />
+          </div>
         </div>
       </div>
 
