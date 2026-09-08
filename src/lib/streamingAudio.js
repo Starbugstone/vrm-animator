@@ -1,160 +1,103 @@
-function createAbortError() {
-  return new DOMException('Playback aborted.', 'AbortError')
+function abortReason(signal) {
+  return signal?.reason || new DOMException('Playback aborted.', 'AbortError')
 }
 
-function ensureAudioElement(audio) {
-  if (!audio) {
-    throw new Error('Audio playback is not available in this browser.')
-  }
-}
-
-function waitForEvent(target, type) {
-  return new Promise((resolve) => {
-    target.addEventListener(type, resolve, { once: true })
+function waitForEvent(target, type, signal) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      target.removeEventListener(type, onEvent)
+      target.removeEventListener('error', onError)
+      signal.removeEventListener('abort', onAbort)
+    }
+    const onEvent = () => { cleanup(); resolve() }
+    const onError = () => { cleanup(); reject(new Error('Audio playback failed.')) }
+    const onAbort = () => { cleanup(); reject(abortReason(signal)) }
+    target.addEventListener(type, onEvent, { once: true })
+    target.addEventListener('error', onError, { once: true })
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
   })
 }
 
-function canUseMediaSourceAudio(mimeType) {
-  if (typeof window === 'undefined' || typeof window.MediaSource === 'undefined') {
-    return false
-  }
-
-  return window.MediaSource.isTypeSupported?.(mimeType) === true
-}
-
-function revokeObjectUrl(url) {
-  if (typeof URL !== 'undefined' && url) {
-    URL.revokeObjectURL(url)
-  }
-}
-
 export async function playStreamedAudioResponse(response, audio, options = {}) {
-  ensureAudioElement(audio)
+  if (!audio) throw new Error('Audio playback is not available in this browser.')
+  if (!response.body) throw new Error('Streaming audio is not available in this browser.')
+  if (options.signal?.aborted) throw abortReason(options.signal)
 
-  const mimeType = (response.headers.get('content-type') || 'audio/mpeg').split(';')[0].trim() || 'audio/mpeg'
-  if (!response.body) {
-    throw new Error('Streaming audio is not available in this browser.')
-  }
+  const controller = new AbortController()
+  const { signal } = controller
+  const onAbort = () => controller.abort(abortReason(options.signal))
+  const onError = () => controller.abort(new Error('Audio playback failed.'))
+  options.signal?.addEventListener('abort', onAbort, { once: true })
+  audio.addEventListener('error', onError)
+  const interrupted = new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(abortReason(signal)), { once: true })
+  })
+  // Abort can happen between awaited operations or while final cleanup runs.
+  interrupted.catch(() => {})
+  const wait = (operation) => Promise.race([operation, interrupted])
+  const ended = waitForEvent(audio, 'ended', signal)
+  ended.catch(() => {})
+  let objectUrl = null
+  let reader = null
 
-  if (canUseMediaSourceAudio(mimeType)) {
-    return playWithMediaSource(response, audio, mimeType, options)
-  }
+  try {
+    const mimeType = (response.headers.get('content-type') || 'audio/mpeg').split(';')[0].trim()
+    const MediaSource = typeof window !== 'undefined' ? window.MediaSource : null
+    if (MediaSource?.isTypeSupported?.(mimeType)) {
+      const mediaSource = new MediaSource()
+      objectUrl = URL.createObjectURL(mediaSource)
+      const opened = waitForEvent(mediaSource, 'sourceopen', signal)
+      audio.src = objectUrl
+      await opened
+      const sourceBuffer = mediaSource.addSourceBuffer(mimeType)
+      sourceBuffer.mode = 'sequence'
+      reader = response.body.getReader()
+      let playback = null
 
-  return playWithBlob(response, audio, options)
-}
+      while (true) {
+        const { done, value } = await wait(reader.read())
+        if (done) break
+        if (!value?.byteLength) continue
 
-async function playWithBlob(response, audio, options) {
-  const { signal, onStart, onEnd } = options
-  if (signal?.aborted) {
-    throw createAbortError()
-  }
-
-  const blob = await response.blob()
-  if (signal?.aborted) {
-    throw createAbortError()
-  }
-
-  const objectUrl = URL.createObjectURL(blob)
-  const cleanup = () => {
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load?.()
-    revokeObjectUrl(objectUrl)
-  }
-
-  if (signal) {
-    signal.addEventListener('abort', cleanup, { once: true })
-  }
-
-  audio.src = objectUrl
-  await audio.play()
-  onStart?.()
-  await waitForEvent(audio, 'ended')
-  onEnd?.()
-  cleanup()
-}
-
-async function playWithMediaSource(response, audio, mimeType, options) {
-  const { signal, onStart, onEnd } = options
-  if (signal?.aborted) {
-    throw createAbortError()
-  }
-
-  const mediaSource = new window.MediaSource()
-  const objectUrl = URL.createObjectURL(mediaSource)
-  const reader = response.body.getReader()
-  const queue = []
-  let sourceBuffer = null
-  let started = false
-  let finishedReading = false
-
-  const cleanup = () => {
-    reader.cancel().catch(() => {})
-    audio.pause()
-    audio.removeAttribute('src')
-    audio.load?.()
-    revokeObjectUrl(objectUrl)
-  }
-
-  if (signal) {
-    signal.addEventListener('abort', cleanup, { once: true })
-  }
-
-  const maybeAppendNext = () => {
-    if (!sourceBuffer || sourceBuffer.updating) {
-      return
-    }
-
-    const nextChunk = queue.shift()
-    if (nextChunk) {
-      sourceBuffer.appendBuffer(nextChunk)
-      return
-    }
-
-    if (finishedReading && mediaSource.readyState === 'open') {
-      mediaSource.endOfStream()
-    }
-  }
-
-  mediaSource.addEventListener('sourceopen', () => {
-    sourceBuffer = mediaSource.addSourceBuffer(mimeType)
-    sourceBuffer.mode = 'sequence'
-    sourceBuffer.addEventListener('updateend', maybeAppendNext)
-    maybeAppendNext()
-  }, { once: true })
-
-  audio.src = objectUrl
-
-  while (true) {
-    if (signal?.aborted) {
-      throw createAbortError()
-    }
-
-    const { done, value } = await reader.read()
-    if (done) {
-      finishedReading = true
-      maybeAppendNext()
-      break
-    }
-
-    if (value?.byteLength) {
-      queue.push(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
-      maybeAppendNext()
-
-      if (!started) {
-        await audio.play()
-        onStart?.()
-        started = true
+        // Wait for each append instead of accumulating an unbounded audio queue.
+        const appended = waitForEvent(sourceBuffer, 'updateend', signal)
+        appended.catch(() => {})
+        sourceBuffer.appendBuffer(value)
+        await appended
+        if (!playback) {
+          // Keep reading while play() waits for enough buffered audio to start.
+          playback = audio.play().then(() => options.onStart?.())
+          playback.catch((error) => controller.abort(error))
+        }
       }
+
+      if (!playback) throw new Error('The speech provider returned no audio.')
+      if (mediaSource.readyState === 'open') mediaSource.endOfStream()
+      await wait(playback)
+    } else {
+      const blob = await wait(response.blob())
+      objectUrl = URL.createObjectURL(blob)
+      audio.src = objectUrl
+      await wait(audio.play())
+      options.onStart?.()
+    }
+
+    await wait(ended)
+    options.onEnd?.()
+  } finally {
+    controller.abort()
+    options.signal?.removeEventListener('abort', onAbort)
+    audio.removeEventListener('error', onError)
+    if (objectUrl && audio.src === objectUrl) {
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load?.()
+    }
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+    if (reader) {
+      try { await reader.cancel() } catch { /* The stream may already be closed. */ }
+      reader.releaseLock()
     }
   }
-
-  if (!started) {
-    await audio.play()
-    onStart?.()
-  }
-
-  await waitForEvent(audio, 'ended')
-  onEnd?.()
-  cleanup()
 }

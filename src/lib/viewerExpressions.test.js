@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isExpressionAssetAllowed, pickExpressionAsset, pickSilentExpressionAsset, pickThinkingExpressionAsset } from './viewerExpressions.js'
+import { isExpressionAssetAllowed, pickExpressionAsset, pickThinkingExpressionAsset } from './viewerExpressions.js'
 
 describe('pickExpressionAsset', () => {
   it('prefers speech-tagged overlays for spoken replies when requested', () => {
@@ -12,21 +12,25 @@ describe('pickExpressionAsset', () => {
   })
 
   it('avoids speech fallback overlays for silent thinking states', () => {
-    const asset = pickSilentExpressionAsset([
+    const asset = pickExpressionAsset([
       { id: '1', label: 'Thinking Mouth', emotionTags: ['thinking'], tags: ['speech'], channels: ['mouth', 'eyes'] },
       { id: '2', label: 'Calm Mouth', emotionTags: ['calm'], tags: ['fallback'], channels: ['mouth', 'eyes'] },
-    ], ['thinking', 'calm', 'neutral'], {
+    ], 'calm', {
+      preferSpeech: false,
+      allowSpeechFallback: false,
       excludedChannels: ['mouth'],
     })
 
     expect(asset).toBeNull()
   })
 
-  it('can fall back to a non-mouth calm overlay during thinking', () => {
-    const asset = pickSilentExpressionAsset([
+  it('can select a non-mouth calm overlay', () => {
+    const asset = pickExpressionAsset([
       { id: '1', label: 'Neutral Speech', emotionTags: ['neutral'], tags: ['speech'], channels: ['mouth', 'eyes'] },
       { id: '2', label: 'Calm Eyes', emotionTags: ['calm'], channels: ['eyes', 'face'], weight: 2 },
-    ], ['thinking', 'calm', 'neutral'], {
+    ], 'calm', {
+      preferSpeech: false,
+      allowSpeechFallback: false,
       excludedChannels: ['mouth'],
     })
 

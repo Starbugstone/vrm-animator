@@ -19,6 +19,7 @@ async function performFetch(path, options) {
   try {
     return await fetch(buildApiUrl(path), options)
   } catch (error) {
+    if (error?.name === 'AbortError') throw error
     throw new ApiError(`Network error while requesting ${path}`, 0, {
       cause: error?.message || 'Failed to fetch',
     })
@@ -36,8 +37,8 @@ function applyAuthorizationHeader(headers, token) {
 }
 
 async function fetchWithAuthRetry(path, options = {}, auth = {}) {
-  const { token, skipAuthRefresh = false } = auth
-  const initialToken = token || getSessionAccessToken()
+  const { token, skipAuthRefresh = false, anonymous = false } = auth
+  const initialToken = anonymous ? '' : token || getSessionAccessToken()
 
   let response = await performFetch(path, {
     ...options,
@@ -68,7 +69,7 @@ async function fetchWithAuthRetry(path, options = {}, auth = {}) {
   })
 }
 
-function buildApiError(path, response, data) {
+function buildApiError(response, data) {
   const validationMessage =
     typeof data === 'object' && data?.errors && typeof data.errors === 'object'
       ? Object.values(data.errors).find((value) => typeof value === 'string')
@@ -83,73 +84,40 @@ function buildApiError(path, response, data) {
   return new ApiError(message, response.status, data)
 }
 
-export async function apiRequest(path, options = {}) {
-  const { token, headers = {}, json, body, skipAuthRefresh = false, ...rest } = options
-
-  const requestHeaders = new Headers(headers)
-  if (!requestHeaders.has('Accept')) {
-    requestHeaders.set('Accept', 'application/json')
-  }
-
-  let requestBody = body
-  if (json !== undefined) {
-    requestHeaders.set('Content-Type', 'application/json')
-    requestBody = JSON.stringify(json)
-  }
-
-  const response = await fetchWithAuthRetry(
-    path,
-    {
-      ...rest,
-      headers: requestHeaders,
-      body: requestBody,
-    },
-    { token, skipAuthRefresh },
-  )
-
-  const contentType = response.headers.get('content-type') || ''
-  const isJson = contentType.includes('application/json') || contentType.includes('application/ld+json')
-  const data = isJson ? await response.json() : await response.text()
-
-  if (!response.ok) {
-    throw buildApiError(path, response, data)
-  }
-
-  return data
+async function readResponse(response) {
+  if (response.status === 204) return null
+  const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+  return contentType === 'application/json' || contentType.endsWith('+json')
+    ? response.json()
+    : response.text()
 }
 
-export async function apiStreamRequest(path, options = {}) {
-  const { token, headers = {}, json, body, skipAuthRefresh = false, ...rest } = options
-
+async function requestResponse(path, options, accept) {
+  const { token, headers = {}, json, body, skipAuthRefresh = false, anonymous = false, ...rest } = options
   const requestHeaders = new Headers(headers)
-  if (!requestHeaders.has('Accept')) {
-    requestHeaders.set('Accept', 'text/event-stream')
-  }
-
-  let requestBody = body
-  if (json !== undefined) {
+  if (!requestHeaders.has('Accept')) requestHeaders.set('Accept', accept)
+  if (json !== undefined && !requestHeaders.has('Content-Type')) {
     requestHeaders.set('Content-Type', 'application/json')
-    requestBody = JSON.stringify(json)
   }
 
-  const response = await fetchWithAuthRetry(
-    path,
-    {
-      ...rest,
-      headers: requestHeaders,
-      body: requestBody,
-    },
-    { token, skipAuthRefresh },
-  )
+  const response = await fetchWithAuthRetry(path, {
+    ...rest,
+    headers: requestHeaders,
+    body: json !== undefined ? JSON.stringify(json) : body,
+  }, { token, skipAuthRefresh, anonymous })
 
   if (!response.ok) {
-    const contentType = response.headers.get('content-type') || ''
-    const isJson = contentType.includes('application/json') || contentType.includes('application/ld+json')
-    const data = isJson ? await response.json() : await response.text()
-    throw buildApiError(path, response, data)
+    throw buildApiError(response, await readResponse(response))
   }
-
   return response
+}
+
+export async function apiRequest(path, options = {}) {
+  return readResponse(await requestResponse(path, options, 'application/json'))
+}
+
+export function apiStreamRequest(path, options = {}) {
+  return requestResponse(path, options, 'text/event-stream')
 }
 
 export async function downloadFile(path, token, fallbackName) {

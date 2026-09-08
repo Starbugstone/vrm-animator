@@ -8,6 +8,8 @@ services:
       - "8080:80"
     volumes:
       - ./backend:/var/www/html
+      - php_vendor:/var/www/html/vendor
+      - php_cache:/var/www/html/var/cache
       - ./default_vrm:/workspace-assets/default_vrm:ro
       - ./default_vrma:/workspace-assets/default_vrma:ro
       - ./expressions_vrma:/workspace-assets/expressions_vrma:ro
@@ -73,6 +75,8 @@ services:
 volumes:
   db-data:
   node_modules:
+  php_vendor:
+  php_cache:
 
 networks:
   vrm-network:

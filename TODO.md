@@ -1,6 +1,6 @@
 ## TODO
 
-Updated: 2026-03-25
+Updated: 2026-09-08
 
 This file is intentionally short. `devlog.md` holds the product narrative and end goal; this file is the working task list for the next implementation window.
 
@@ -95,6 +95,17 @@ This baseline has been verified against the current repository. The next phase s
 - add STT after TTS
 - harden the new four-view hologram path around real hardware use: confirm the 10-inch prism orientation, add offset tuning, and keep main-viewer-to-projection sync reliable now that the projection tab mirrors live base and overlay motion, vertically flips all four panels, centers the four-view cross on the prism dot instead of the screen grid, exposes a center alignment dot, and supports fullscreen launch plus an in-tab exit control
 
+## Cleanup Checkpoint — 2026-09-08
+
+- Removed unreachable legacy controls, obsolete helper exports, the empty fixture class, and unused synthetic gesture commands.
+- Added page-level lazy loading; initial JavaScript is approximately 176 KB instead of 1.18 MB before compression.
+- Split library panels, browser speech helpers, stage construction, render scheduling, and resource disposal into focused modules.
+- Deduplicated workspace reads, request/response handling, memory-result updates, and chat-result serialization.
+- Replaced conversation-summary message hydration with aggregate SQL counts and enabled caching for matching versioned shared assets.
+- Fixed audio cancellation/resource cleanup and paused rendering for hidden/off-screen views, with a 60 fps cap.
+- Standard Docker Compose now stores PHP dependencies/cache in native volumes and synchronizes the dependency lockfile at startup.
+- The larger orchestration components still warrant incremental extraction when their behavior changes; pagination, concurrent memory/token updates, and durable partial chat turns remain follow-up work.
+
 ## Spring-Cleaning Check
 
 The current repo does not need destructive cleanup, but it does need routine maintenance in a few places:
@@ -102,14 +113,14 @@ The current repo does not need destructive cleanup, but it does need routine mai
 - `TODO.md` previously drifted behind the implementation and has been pruned to current priorities
 - the frontend production build needed explicit chunk splitting because the viewer stack is heavy
 - the largest remaining cleanup targets are `src/useHologramViewer.js`, `src/components/ManagePage.jsx`, and `src/hooks/useWorkspace.js`
-- backend test coverage is in place, but the suite still emits expected 404 noise and one PHPUnit deprecation that should be cleaned up when touching test infrastructure
+- backend tests now run cleanly on PHPUnit 11; keep the test-database reset guard and add migration-specific verification alongside entity-schema API tests
 
 ## Verification Baseline
 
 Before closing a feature set, the minimum checks should be:
 
-- `npm test`
-- `npm run build`
+- `docker compose exec -T node npm test`
+- `docker compose exec -T node npm run build`
 - `docker compose exec -T php php bin/phpunit`
 - Latest verified implementation window:
   - backend prompt rules now come from `backend/prompts/chat_rules.md`

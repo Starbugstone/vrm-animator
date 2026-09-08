@@ -18,6 +18,32 @@ class ConversationMessageRepository extends ServiceEntityRepository
     }
 
     /**
+     * @param list<Conversation> $conversations
+     * @return array<int, int>
+     */
+    public function countByConversations(array $conversations): array
+    {
+        if ($conversations === []) {
+            return [];
+        }
+
+        $rows = $this->createQueryBuilder('message')
+            ->select('IDENTITY(message.conversation) AS conversationId, COUNT(message.id) AS messageCount')
+            ->where('message.conversation IN (:conversations)')
+            ->setParameter('conversations', $conversations)
+            ->groupBy('message.conversation')
+            ->getQuery()
+            ->getArrayResult();
+
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[(int) $row['conversationId']] = (int) $row['messageCount'];
+        }
+
+        return $counts;
+    }
+
+    /**
      * @return list<ConversationMessage>
      */
     public function findAllForConversation(Conversation $conversation): array
