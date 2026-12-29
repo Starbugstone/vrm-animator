@@ -137,7 +137,9 @@ function ProjectionPanel({ panel, projectionState, runtimeEvent }) {
     stopOverlayAnimation,
     setThinkingIndicatorEnabled,
     isLoaded,
-  } = useHologramViewer(canvasRef)
+  } = useHologramViewer(canvasRef, {
+    showStage: false,
+  })
   const lastEventIdRef = useRef('')
   const lastAppliedRuntimeSignatureRef = useRef('')
 
