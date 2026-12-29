@@ -1,3 +1,4 @@
+import { normalizeAssetToken as normalizeToken } from './assetTags.js'
 const THINKING_MOVEMENT_HINTS = [
   'thinking',
   'think',
@@ -73,9 +74,6 @@ const COMPATIBLE_EMOTION_GROUPS = {
   sleepy: new Set(['sleepy', 'steady']),
 }
 
-function normalizeToken(value) {
-  return String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '')
-}
 
 function collectNormalizedCandidates(item) {
   const rawCandidates = [

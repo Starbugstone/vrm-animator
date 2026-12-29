@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
+const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
+const GOOGLE_SIGN_IN_ENABLED = GOOGLE_CLIENT_ID !== '' && !GOOGLE_CLIENT_ID.startsWith('your-')
 
 function GoogleButton({ onCredential, disabled }) {
   const buttonRef = useRef(null)
+  const credentialHandlerRef = useRef(onCredential)
   const [isReady, setIsReady] = useState(false)
 
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID || !buttonRef.current) return undefined
+    credentialHandlerRef.current = onCredential
+  }, [onCredential])
+
+  useEffect(() => {
+    if (!GOOGLE_SIGN_IN_ENABLED || !buttonRef.current) return undefined
 
     const existingScript = document.querySelector('script[data-google-gsi]')
     const script =
@@ -30,7 +36,7 @@ function GoogleButton({ onCredential, disabled }) {
         client_id: GOOGLE_CLIENT_ID,
         callback: (response) => {
           if (response.credential) {
-            onCredential(response.credential)
+            credentialHandlerRef.current(response.credential)
           }
         },
       })
@@ -51,10 +57,10 @@ function GoogleButton({ onCredential, disabled }) {
 
     script.addEventListener('load', renderButton)
     return () => script.removeEventListener('load', renderButton)
-  }, [onCredential])
+  }, [])
 
-  if (!GOOGLE_CLIENT_ID) {
-    return <div className="text-xs text-white/50">Google sign-in is disabled until `VITE_GOOGLE_CLIENT_ID` is set.</div>
+  if (!GOOGLE_SIGN_IN_ENABLED) {
+    return <div className="text-xs text-white/50">Google sign-in is unavailable. Use your email and password to continue.</div>
   }
 
   return (
@@ -126,6 +132,7 @@ export default function AuthScreen({ onLogin, onRegister, onGoogleLogin, busy, e
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder="Display name"
+              autoComplete="nickname"
               className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300/40"
             />
           ) : null}
@@ -134,6 +141,7 @@ export default function AuthScreen({ onLogin, onRegister, onGoogleLogin, busy, e
             onChange={(event) => setEmail(event.target.value)}
             type="email"
             placeholder="Email"
+            autoComplete="username"
             className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300/40"
           />
           <input
@@ -141,6 +149,7 @@ export default function AuthScreen({ onLogin, onRegister, onGoogleLogin, busy, e
             onChange={(event) => setPassword(event.target.value)}
             type="password"
             placeholder="Password"
+            autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
             className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-white outline-none focus:border-cyan-300/40"
           />
           {error ? <div className="rounded-2xl border border-rose-300/20 bg-rose-300/10 px-4 py-3 text-sm text-rose-100">{error}</div> : null}

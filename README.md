@@ -50,7 +50,7 @@ This starts:
 | `database` | localhost:3307 | Main MariaDB service hosting both the app and test databases |
 | `mailpit` | http://localhost:8025 | Local mail capture |
 
-On first launch the PHP container installs Composer dependencies, generates the JWT keypair, and runs the main database migrations.
+The PHP container synchronizes dependencies with `composer.lock` on every startup, generates the JWT keypair when needed, and runs the main database migrations. PHP dependencies (`php_vendor`) and Symfony cache (`php_cache`) use native Docker volumes, just like Node dependencies, to avoid slow filesystem access on Windows/WSL mounts. Source files, `backend/var/log/`, and uploaded assets in `backend/var/storage/` remain in the workspace. Run Composer through `docker compose exec -T php composer ...`; a host `backend/vendor/` directory is not used by the container.
 
 ## Environment Files
 

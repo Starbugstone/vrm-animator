@@ -423,7 +423,7 @@ export default function AvatarIdentityPanel({
 
       lastSavedSelectPayloadRef.current = serializedPayload
       setSaveState(textDirty ? 'idle' : 'saved')
-    } catch (error) {
+    } catch {
       if (saveRequestRef.current !== requestId) {
         return
       }
@@ -451,7 +451,7 @@ export default function AvatarIdentityPanel({
       await onSave(buildTextPayload(draft), { silentSuccess: true })
       lastSavedTextPayloadRef.current = JSON.stringify(buildTextPayload(draft))
       setSaveState('saved')
-    } catch (error) {
+    } catch {
       setSaveState('error')
     }
   }, [draft, onSave])

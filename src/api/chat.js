@@ -68,6 +68,7 @@ export async function streamAvatarChatMessage(token, avatarId, payload, handlers
   const response = await apiStreamRequest(`/api/avatars/${avatarId}/chat`, {
     method: 'POST',
     token,
+    signal: handlers.signal,
     json: {
       ...payload,
       stream: true,
@@ -83,29 +84,31 @@ export async function streamAvatarChatMessage(token, avatarId, payload, handlers
   let buffer = ''
   let completionPayload = null
 
-  while (true) {
-    const { done, value } = await reader.read()
-    buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
-
-    const blocks = buffer.split('\n\n')
-    buffer = blocks.pop() || ''
-
-    for (const block of blocks) {
-      dispatchStreamBlock(block, handlers, (payload) => {
-        completionPayload = payload
-      })
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+      const blocks = buffer.split(/\r?\n\r?\n/)
+      buffer = blocks.pop() || ''
+      for (const block of blocks) {
+        dispatchStreamBlock(block, handlers, (payload) => { completionPayload = payload })
+      }
+      if (done) break
     }
 
-    if (done) {
-      break
+    if (buffer.trim()) {
+      dispatchStreamBlock(buffer, handlers, (payload) => { completionPayload = payload })
     }
+    if (!completionPayload) {
+      throw new Error('The connection ended before the reply was saved. Please try again.')
+    }
+    return completionPayload
+  } finally {
+    try {
+      await reader.cancel?.()
+    } catch {
+      // A failed or aborted network stream may already be closed.
+    }
+    reader.releaseLock?.()
   }
-
-  if (buffer.trim()) {
-    dispatchStreamBlock(buffer, handlers, (payload) => {
-      completionPayload = payload
-    })
-  }
-
-  return completionPayload
 }

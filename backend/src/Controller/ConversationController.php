@@ -37,12 +37,14 @@ class ConversationController extends AbstractController
     ): JsonResponse {
         $avatar = $this->findOwnedAvatar($id, $entityManager);
         $conversations = $conversationRepository->findAllOwnedByAvatar($this->getCurrentUser(), $avatar);
+        $messageCounts = $conversationMessageRepository->countByConversations($conversations);
 
         return $this->json([
             'conversations' => array_map(
                 fn (Conversation $conversation): array => $this->serializeConversation(
                     $conversation,
                     $conversationMessageRepository,
+                    $messageCounts[$conversation->getId()] ?? 0,
                 ),
                 $conversations,
             ),
@@ -138,7 +140,13 @@ class ConversationController extends AbstractController
             return $this->json(['message' => $exception->getMessage()], $exception->getStatusCode());
         }
 
-        return $this->json([
+        return $this->json($this->serializeChatResult($result, $conversationMessageRepository));
+    }
+
+    /** @return array<string, mixed> */
+    private function serializeChatResult(ChatTurnResult $result, ConversationMessageRepository $conversationMessageRepository): array
+    {
+        return [
             'conversation' => $this->serializeConversation($result->conversation, $conversationMessageRepository),
             'userMessage' => $this->serializeMessage($result->userMessage),
             'assistantMessage' => $this->serializeMessage($result->assistantMessage),
@@ -146,7 +154,7 @@ class ConversationController extends AbstractController
             'llmDebug' => $this->serializeLlmDebug($result),
             'assistantTimeline' => $result->assistantTimeline,
             'assistantMemoryEntries' => $result->assistantMemoryEntries,
-        ], Response::HTTP_OK);
+        ];
     }
 
     private function streamLiveChatResult(
@@ -223,9 +231,7 @@ class ConversationController extends AbstractController
                         'provider' => $preparedTurn->provider,
                         'model' => $preparedTurn->model,
                         'title' => null,
-                        'messageCount' => $preparedTurn->conversation !== null
-                            ? count($conversationMessageRepository->findAllForConversation($preparedTurn->conversation))
-                            : 0,
+                        'messageCount' => 0,
                         'createdAt' => '',
                         'updatedAt' => '',
                     ],
@@ -300,13 +306,7 @@ class ConversationController extends AbstractController
 
                         $result = $avatarChatService->finalizeChat($preparedTurn, $fallbackCompletion);
                         $this->emitSseEvent('message.complete', [
-                            'conversation' => $this->serializeConversation($result->conversation, $conversationMessageRepository),
-                            'userMessage' => $this->serializeMessage($result->userMessage),
-                            'assistantMessage' => $this->serializeMessage($result->assistantMessage),
-                            'assistantSpeechText' => $result->assistantSpeechText,
-                            'llmDebug' => $this->serializeLlmDebug($result),
-                            'assistantTimeline' => $result->assistantTimeline,
-                            'assistantMemoryEntries' => $result->assistantMemoryEntries,
+                            ...$this->serializeChatResult($result, $conversationMessageRepository),
                             'timing' => [
                                 'totalMs' => (int) round((microtime(true) - $streamStartedAt) * 1000),
                                 'firstDeltaMs' => $firstDeltaEmittedAt !== null
@@ -335,13 +335,7 @@ class ConversationController extends AbstractController
             $result = $avatarChatService->finalizeChat($preparedTurn, $completion);
 
             $this->emitSseEvent('message.complete', [
-                'conversation' => $this->serializeConversation($result->conversation, $conversationMessageRepository),
-                'userMessage' => $this->serializeMessage($result->userMessage),
-                'assistantMessage' => $this->serializeMessage($result->assistantMessage),
-                'assistantSpeechText' => $result->assistantSpeechText,
-                'llmDebug' => $this->serializeLlmDebug($result),
-                'assistantTimeline' => $result->assistantTimeline,
-                'assistantMemoryEntries' => $result->assistantMemoryEntries,
+                ...$this->serializeChatResult($result, $conversationMessageRepository),
                 'timing' => [
                     'totalMs' => (int) round((microtime(true) - $streamStartedAt) * 1000),
                     'firstDeltaMs' => $firstDeltaEmittedAt !== null
@@ -457,6 +451,7 @@ class ConversationController extends AbstractController
     private function serializeConversation(
         Conversation $conversation,
         ConversationMessageRepository $conversationMessageRepository,
+        ?int $messageCount = null,
     ): array {
         return [
             'id' => $conversation->getId(),
@@ -465,7 +460,7 @@ class ConversationController extends AbstractController
             'provider' => $conversation->getProvider(),
             'model' => $conversation->getModel(),
             'title' => $conversation->getTitle(),
-            'messageCount' => count($conversationMessageRepository->findAllForConversation($conversation)),
+            'messageCount' => $messageCount ?? $conversationMessageRepository->count(['conversation' => $conversation]),
             'createdAt' => $conversation->getCreatedAt()?->format(DATE_ATOM) ?? '',
             'updatedAt' => $conversation->getUpdatedAt()?->format(DATE_ATOM) ?? '',
         ];

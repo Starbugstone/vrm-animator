@@ -117,6 +117,7 @@ class ConversationTest extends WebTestCase
         $listedConversations = json_decode($client->getResponse()->getContent(), true);
         $this->assertCount(1, $listedConversations['conversations']);
         $this->assertSame($conversationId, $listedConversations['conversations'][0]['id']);
+        $this->assertSame(2, $listedConversations['conversations'][0]['messageCount']);
 
         $client->request('GET', '/api/conversations/'.$conversationId.'/messages', [], [], [
             'HTTP_AUTHORIZATION' => 'Bearer '.$token,

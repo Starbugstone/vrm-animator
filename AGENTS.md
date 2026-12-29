@@ -35,9 +35,11 @@ vrm-animator/
 │   ├── App.jsx
 │   ├── main.jsx
 │   ├── index.css
-│   ├── CameraPopover.jsx
 │   ├── useHologramViewer.js      # VRM/VRMA viewer hook
-│   └── (future: api/, components/, hooks/, etc.)
+│   ├── api/                      # Shared JSON/SSE transport and resource clients
+│   ├── components/               # Pages and focused settings/library panels
+│   ├── hooks/                    # Auth, workspace, and scoped request coordination
+│   └── lib/                      # Animation, speech, rendering, and asset helpers
 ├── default_vrm/                  # Third-party example VRM avatars (.vrm, .glb)
 ├── default_vrma/                 # Third-party example VRMA motions (.vrma), including nested idle/ and thinking/ folders
 ├── expressions_vrma/             # Project facial and mouth VRMA overlays (.vrma)
@@ -97,6 +99,7 @@ API docs: `http://localhost:8080/api/docs` when backend is running.
 
 - **No server state in UI**: Do not rely on server-side sessions. Use JWT for auth; store token securely (e.g. memory or httpOnly cookie if backend supports it); send token on each API request.
 - **Separation**: Keep API calls in a dedicated layer (e.g. `src/api/` or services). Components should consume data via props/hooks, not raw fetch logic mixed with UI.
+- **Runtime performance**: Load major pages on demand, keep workspace read callbacks stable, deduplicate concurrent reads, and release GPU/audio resources when views or assets change. Pause rendering for hidden/off-screen views.
 - **State**: Prefer local component state or a small, explicit state layer for client-only state. Server state should be fetched/updated via the stateless API.
 - **Configuration surfaces**: Keep configurable options grouped by user goal, use plain-language labels, surface prerequisites early, and keep safe fallbacks visible so a missing provider setup does not feel like a dead end.
 

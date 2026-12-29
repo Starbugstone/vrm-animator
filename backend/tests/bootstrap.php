@@ -21,6 +21,14 @@ if ($databaseName === '') {
     return;
 }
 
+$expectedDatabase = getenv('DATABASE_TEST_NAME') ?: 'vrm_animator_test';
+if (($_SERVER['APP_ENV'] ?? $_ENV['APP_ENV'] ?? null) !== 'test'
+    || !str_ends_with($expectedDatabase, '_test')
+    || $databaseName !== $expectedDatabase
+) {
+    throw new \RuntimeException('Refusing to reset a database other than the explicitly configured test database.');
+}
+
 $host = $parts['host'] ?? '127.0.0.1';
 $port = (string) ($parts['port'] ?? 3306);
 $user = urldecode((string) ($parts['user'] ?? ''));

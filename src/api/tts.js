@@ -66,10 +66,6 @@ export function addTtsVoiceLibraryVoice(token, credentialId, payload) {
   })
 }
 
-export function fetchAvatarTtsSettings(token, avatarId) {
-  return apiRequest(`/api/avatars/${avatarId}/tts`, { token })
-}
-
 export function updateAvatarTtsSettings(token, avatarId, payload) {
   return apiRequest(`/api/avatars/${avatarId}/tts`, {
     method: 'PATCH',

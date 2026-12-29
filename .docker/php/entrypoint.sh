@@ -1,11 +1,9 @@
 #!/bin/bash
 set -e
 
-# Install dependencies if vendor directory doesn't exist
-if [ ! -d "/var/www/html/vendor" ]; then
-    echo "Installing Composer dependencies..."
-    composer install --no-interaction --optimize-autoloader
-fi
+# A populated volume can still be behind composer.lock after pulling changes.
+echo "Synchronizing Composer dependencies..."
+composer install --no-interaction --prefer-dist --optimize-autoloader
 
 # Generate JWT keys if they don't exist
 if [ ! -f "/var/www/html/config/jwt/private.pem" ]; then

@@ -36,6 +36,20 @@ afterEach(() => {
 })
 
 describe('streamAvatarChatMessage', () => {
+  it('rejects truncated streams and releases the reader on failure', async () => {
+    const reader = {
+      read: vi.fn().mockResolvedValueOnce({ done: false, value: new TextEncoder().encode('event: text.delta\r\ndata: {"delta":"Partial"}\r\n\r\n') })
+        .mockResolvedValue({ done: true }),
+      cancel: vi.fn().mockResolvedValue(), releaseLock: vi.fn(),
+    }
+    apiStreamRequest.mockResolvedValue({ body: { getReader: () => reader } })
+    const onTextDelta = vi.fn()
+    await expect(streamAvatarChatMessage('token', 1, { message: 'Hi' }, { onTextDelta })).rejects.toThrow('before the reply was saved')
+    expect(onTextDelta).toHaveBeenCalledWith({ delta: 'Partial' })
+    expect(reader.cancel).toHaveBeenCalledOnce()
+    expect(reader.releaseLock).toHaveBeenCalledOnce()
+  })
+
   it('dispatches streamed events even when SSE blocks arrive across chunk boundaries', async () => {
     apiStreamRequest.mockResolvedValue(createStreamResponse([
       'event: status\ndata: {"message":"Preparing avatar context..."}\n\n',

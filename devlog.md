@@ -464,7 +464,7 @@ That means memory, LLM integration, cue quality, and personality consistency com
 
 ### Near-term priorities
 
-1. Improve the current SSE event contract and move from backend chunked playback to provider-native upstream token streaming.
+1. Harden the implemented provider-native SSE event contract and verify recovery behavior against real providers.
 2. Extend backend-authoritative cue selection beyond streamed playback and keep enriching the asset metadata contract.
 3. Tighten prompt assembly and cue validation so only allowed emotions and animations are used.
 4. Continue improving live viewer reactions so speech, emotion overlays, and body motion feel more tightly synchronized.
@@ -560,7 +560,7 @@ If this idea becomes real, the safest approach would be to treat OpenClaw as ano
 
 ## Known Gaps Between Vision And Current State
 
-- Chat is persisted and live viewer streaming now exists, but upstream provider-native streaming is still not finished.
+- Chat persistence and provider-native streaming are implemented; interrupted-turn durability and further real-provider recovery testing remain open.
 - Cue parsing exists and now drives live viewer playback, but the streaming event contract is not the final one yet.
 - Some animation-tag logic still exists in local catalog scaffolding and needs to become fully backend-authoritative.
 - Voice playback now exists with ElevenLabs plus browser fallback, but STT and guided setup polish are still future work.
@@ -707,3 +707,13 @@ Implemented:
 - removed the `Available voices` fallback that re-inserted the currently selected voice into the filtered result set when it no longer matched the avatar language or sex filters
 - added an explicit warning state in the picker so a mismatched saved voice stays selected in data but is clearly marked as hidden from the filtered list until the user picks `Show all voices` or replaces it
 - added frontend regression coverage to lock the behavior around a French avatar with an already saved English ElevenLabs voice
+
+### 26. Repository cleanup and performance verification (2026-09-08)
+
+A repository-wide cleanup followed the source audit. The active implementation now loads Manage, Viewer, and hologram projection on demand; projection tabs no longer bootstrap the authenticated workspace. Unreachable legacy floating controls and the unused setup-card module were removed. Library panels, browser speech selection, stage construction, and GPU-resource disposal now have dedicated modules.
+
+Workspace context reads share in-flight requests and keep stable callbacks, preventing cache updates from repeatedly restarting context loading. Responses from an old authentication session cannot commit through the request gate. Conversation summaries now use SQL counts, including one grouped query for a conversation list, instead of hydrating every message. JSON and streaming requests share request/error handling. Audio playback releases resources on abort/error and continues reading while playback buffers; SSE readers are released and incomplete streams report failure. Render loops pause for hidden/off-screen views and cap updates at 60 fps; model replacement releases shared textures and rejects stale animation loads.
+
+The test bootstrap now refuses to reset any database other than the configured `_test` database. Verification uses Docker Compose. PHP dependencies and Symfony cache now use native Docker volumes in the standard Compose configuration, with lockfile synchronization on startup; source, logs, and uploads remain workspace-backed. The Docker build context excludes dependencies, assets, and local secrets. The initial production JavaScript payload has decreased from about 1.18 MB to 176 KB before compression. Public catalogs and authentication entry points no longer send a stale session JWT. Matching versioned shared assets can use the browser cache; unversioned or stale-version requests remain uncached. The empty fixture class and unreachable synthetic gesture commands were removed while preserving procedural idle fallback. The Google placeholder no longer starts an invalid sign-in widget, and the app now serves its own favicon.
+
+Validation: 95 frontend tests and 76 backend tests (478 assertions) pass, and the production build passes. The PHP image was rebuilt and standard Compose startup, dependency synchronization, native volume mounts, and migrations were verified; the backend suite also passed on the rebuilt PHP 8.3.33 runtime. Production-preview browser checks covered sign-in/register, mobile overflow, every Control Center section, avatar/idle playback, and the four-view hologram tab. The projection tab makes no workspace API requests, and these flows reported no application console errors. Private account data was mocked while shared VRM/VRMA assets were real; live providers and physical hologram hardware were not exercised.

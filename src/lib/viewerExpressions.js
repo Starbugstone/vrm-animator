@@ -60,8 +60,6 @@ function scoreExpressionAssetForEmotion(
   } = {},
 ) {
   const tags = collectAssetTags(asset)
-  const channels = collectAssetChannels(asset)
-  const blockedChannels = normalizeEntries(excludedChannels)
   const hasSpeechTag = tags.includes('speech') || tags.includes('fallback')
 
   if (!isExpressionAssetAllowed(asset, {
@@ -119,20 +117,4 @@ export function pickThinkingExpressionAsset(items, options = {}) {
     preferSpeech: false,
     allowSpeechFallback: false,
   })
-}
-
-export function pickSilentExpressionAsset(items, emotions = ['thinking', 'calm', 'neutral'], options = {}) {
-  for (const emotion of emotions) {
-    const asset = pickExpressionAsset(items, emotion, {
-      ...options,
-      preferSpeech: false,
-      allowSpeechFallback: false,
-    })
-
-    if (asset) {
-      return asset
-    }
-  }
-
-  return null
 }

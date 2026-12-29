@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import useRequestGate from './useRequestGate.js'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   deleteAnimation,
   listAnimations,
@@ -136,6 +137,11 @@ export default function useWorkspace(token, user = null) {
   const [error, setError] = useState('')
   const [selectedAvatarId, setSelectedAvatarIdState] = useState(() => readStoredSelectedAvatarId(user))
   const selectedAvatarStorageKey = buildSelectedAvatarStorageKey(user)
+  const runRequest = useRequestGate(token)
+  const tokenRef = useRef(token)
+  tokenRef.current = token
+  const cacheRef = useRef({})
+  cacheRef.current = { personasByAvatar, memoryByAvatar, memoryRevisionsByAvatar, conversationsByAvatar, messagesByConversation, ttsVoicesByCredential }
 
   const setSelectedAvatarId = useCallback((avatarId) => {
     const nextValue = avatarId ? String(avatarId) : ''
@@ -203,48 +209,49 @@ export default function useWorkspace(token, user = null) {
         { key: 'TTS credentials', request: () => listTtsCredentials(token) },
       ]
 
-      const results = await Promise.allSettled(
+      await runRequest('bootstrap', () => Promise.allSettled(
         workspaceRequests.map(({ request }) => request()),
-      )
+      ), (results) => {
 
-      const [
-        avatarsResult,
-        animationsResult,
-        sharedAvatarsResult,
-        sharedAnimationsResult,
-        providersResult,
-        credentialsResult,
-        ttsProvidersResult,
-        ttsCredentialsResult,
-      ] = results
+        const [
+          avatarsResult,
+          animationsResult,
+          sharedAvatarsResult,
+          sharedAnimationsResult,
+          providersResult,
+          credentialsResult,
+          ttsProvidersResult,
+          ttsCredentialsResult,
+        ] = results
 
-      setAvatars(avatarsResult.status === 'fulfilled' && Array.isArray(avatarsResult.value) ? avatarsResult.value : [])
-      setAnimations(animationsResult.status === 'fulfilled' && Array.isArray(animationsResult.value) ? animationsResult.value : [])
-      setSharedAvatars(sharedAvatarsResult.status === 'fulfilled' && Array.isArray(sharedAvatarsResult.value) ? sharedAvatarsResult.value : [])
-      setSharedAnimations(sharedAnimationsResult.status === 'fulfilled' && Array.isArray(sharedAnimationsResult.value) ? sharedAnimationsResult.value : [])
-      setProviders(providersResult.status === 'fulfilled' && Array.isArray(providersResult.value) ? providersResult.value : [])
-      setCredentials(credentialsResult.status === 'fulfilled' && Array.isArray(credentialsResult.value) ? credentialsResult.value : [])
-      setTtsProviders(ttsProvidersResult.status === 'fulfilled' && Array.isArray(ttsProvidersResult.value) ? ttsProvidersResult.value : [])
-      setTtsCredentials(ttsCredentialsResult.status === 'fulfilled' && Array.isArray(ttsCredentialsResult.value) ? ttsCredentialsResult.value : [])
+        setAvatars(avatarsResult.status === 'fulfilled' && Array.isArray(avatarsResult.value) ? avatarsResult.value : [])
+        setAnimations(animationsResult.status === 'fulfilled' && Array.isArray(animationsResult.value) ? animationsResult.value : [])
+        setSharedAvatars(sharedAvatarsResult.status === 'fulfilled' && Array.isArray(sharedAvatarsResult.value) ? sharedAvatarsResult.value : [])
+        setSharedAnimations(sharedAnimationsResult.status === 'fulfilled' && Array.isArray(sharedAnimationsResult.value) ? sharedAnimationsResult.value : [])
+        setProviders(providersResult.status === 'fulfilled' && Array.isArray(providersResult.value) ? providersResult.value : [])
+        setCredentials(credentialsResult.status === 'fulfilled' && Array.isArray(credentialsResult.value) ? credentialsResult.value : [])
+        setTtsProviders(ttsProvidersResult.status === 'fulfilled' && Array.isArray(ttsProvidersResult.value) ? ttsProvidersResult.value : [])
+        setTtsCredentials(ttsCredentialsResult.status === 'fulfilled' && Array.isArray(ttsCredentialsResult.value) ? ttsCredentialsResult.value : [])
 
-      const failures = results
-        .map((result, index) => ({ result, key: workspaceRequests[index].key }))
-        .filter(({ result }) => result.status === 'rejected')
-        .map(({ result, key }) => {
-          const reason = result.reason
-          const message = reason?.message || 'Unknown workspace error'
-          return `${key}: ${message}`
-        })
+        const failures = results
+          .map((result, index) => ({ result, key: workspaceRequests[index].key }))
+          .filter(({ result }) => result.status === 'rejected')
+          .map(({ result, key }) => {
+            const reason = result.reason
+            const message = reason?.message || 'Unknown workspace error'
+            return `${key}: ${message}`
+          })
 
-      if (failures.length > 0) {
-        setError(`Some workspace data could not be loaded: ${failures[0]}`)
-      }
+        if (failures.length > 0) {
+          setError(`Some workspace data could not be loaded: ${failures[0]}`)
+        }
+      })
     } catch (nextError) {
-      setError(nextError.message || 'Unable to load the workspace.')
+      if (tokenRef.current === token) setError(nextError.message || 'Unable to load the workspace.')
     } finally {
-      setIsBootstrapping(false)
+      if (tokenRef.current === token) setIsBootstrapping(false)
     }
-  }, [resetWorkspace, token])
+  }, [resetWorkspace, runRequest, token])
 
   useEffect(() => {
     refreshWorkspace()
@@ -268,64 +275,52 @@ export default function useWorkspace(token, user = null) {
     }
   }, [avatars, isBootstrapping, selectedAvatarId, setSelectedAvatarId])
 
-  const ensurePersonas = useCallback(async (avatarId, options = {}) => {
-    if (!token || !avatarId) return []
-    if (!options.force && personasByAvatar[avatarId]) {
-      return personasByAvatar[avatarId]
-    }
+  const ensurePersonas = useCallback((avatarId, options = {}) => {
+    if (!token || !avatarId) return Promise.resolve([])
+    const cached = cacheRef.current.personasByAvatar[avatarId]
+    if (!options.force && cached) return Promise.resolve(cached)
+    return runRequest(`personas:${avatarId}`, async () => {
+      const result = await listAvatarPersonas(token, avatarId)
+      return Array.isArray(result) ? result : []
+    }, (personas) => setPersonasByAvatar((current) => ({ ...current, [avatarId]: personas })))
+  }, [runRequest, token])
 
-    const personas = await listAvatarPersonas(token, avatarId)
-    setPersonasByAvatar((current) => ({ ...current, [avatarId]: Array.isArray(personas) ? personas : [] }))
-    return Array.isArray(personas) ? personas : []
-  }, [personasByAvatar, token])
+  const ensureMemory = useCallback((avatarId, options = {}) => {
+    if (!token || !avatarId) return Promise.resolve({ memory: null, revisions: [] })
+    const memory = cacheRef.current.memoryByAvatar[avatarId]
+    const revisions = cacheRef.current.memoryRevisionsByAvatar[avatarId]
+    if (!options.force && memory && revisions) return Promise.resolve({ memory, revisions })
+    return runRequest(`memory:${avatarId}`, async () => {
+      const [memory, revisions] = await Promise.all([
+        fetchAvatarMemory(token, avatarId),
+        fetchAvatarMemoryRevisions(token, avatarId),
+      ])
+      return { memory, revisions: Array.isArray(revisions) ? revisions : [] }
+    }, ({ memory, revisions }) => {
+      setMemoryByAvatar((current) => ({ ...current, [avatarId]: memory }))
+      setMemoryRevisionsByAvatar((current) => ({ ...current, [avatarId]: revisions }))
+    })
+  }, [runRequest, token])
 
-  const ensureMemory = useCallback(async (avatarId, options = {}) => {
-    if (!token || !avatarId) {
-      return { memory: null, revisions: [] }
-    }
+  const ensureConversations = useCallback((avatarId, options = {}) => {
+    if (!token || !avatarId) return Promise.resolve([])
+    const cached = cacheRef.current.conversationsByAvatar[avatarId]
+    if (!options.force && cached) return Promise.resolve(cached)
+    return runRequest(`conversations:${avatarId}`, async () => {
+      const result = await listAvatarConversations(token, avatarId)
+      return Array.isArray(result) ? result : []
+    }, (conversations) => setConversationsByAvatar((current) => ({ ...current, [avatarId]: conversations })))
+  }, [runRequest, token])
 
-    if (!options.force && memoryByAvatar[avatarId] && memoryRevisionsByAvatar[avatarId]) {
-      return {
-        memory: memoryByAvatar[avatarId],
-        revisions: memoryRevisionsByAvatar[avatarId],
-      }
-    }
-
-    const [memory, revisions] = await Promise.all([
-      fetchAvatarMemory(token, avatarId),
-      fetchAvatarMemoryRevisions(token, avatarId),
-    ])
-
-    setMemoryByAvatar((current) => ({ ...current, [avatarId]: memory }))
-    setMemoryRevisionsByAvatar((current) => ({ ...current, [avatarId]: Array.isArray(revisions) ? revisions : [] }))
-
-    return {
-      memory,
-      revisions: Array.isArray(revisions) ? revisions : [],
-    }
-  }, [memoryByAvatar, memoryRevisionsByAvatar, token])
-
-  const ensureConversations = useCallback(async (avatarId, options = {}) => {
-    if (!token || !avatarId) return []
-    if (!options.force && conversationsByAvatar[avatarId]) {
-      return conversationsByAvatar[avatarId]
-    }
-
-    const conversations = await listAvatarConversations(token, avatarId)
-    setConversationsByAvatar((current) => ({ ...current, [avatarId]: Array.isArray(conversations) ? conversations : [] }))
-    return Array.isArray(conversations) ? conversations : []
-  }, [conversationsByAvatar, token])
-
-  const ensureConversationMessages = useCallback(async (conversationId, options = {}) => {
-    if (!token || !conversationId) return []
-    if (!options.force && messagesByConversation[conversationId]) {
-      return messagesByConversation[conversationId]
-    }
-
-    const messages = await listConversationMessages(token, conversationId)
-    setMessagesByConversation((current) => ({ ...current, [conversationId]: Array.isArray(messages) ? messages : [] }))
-    return Array.isArray(messages) ? messages : []
-  }, [messagesByConversation, token])
+  const ensureConversationMessages = useCallback((conversationId, options = {}) => {
+    if (!token || !conversationId) return Promise.resolve([])
+    const cached = cacheRef.current.messagesByConversation[conversationId]
+    if (!options.force && cached) return Promise.resolve(cached)
+    return runRequest(`messages:${conversationId}`, async () => {
+      const result = await listConversationMessages(token, conversationId)
+      return Array.isArray(result) ? result : []
+    }, (messages) => setMessagesByConversation((current) => ({ ...current, [conversationId]: messages })))
+  }, [runRequest, token])
 
   const saveAvatarUpload = useCallback(async (payload) => {
     const formData = new FormData()
@@ -450,29 +445,25 @@ export default function useWorkspace(token, user = null) {
     setAnimations((current) => removeById(current, animationId))
   }, [token])
 
-  const saveMemory = useCallback(async (avatarId, payload) => {
-    const memory = await updateAvatarMemory(token, avatarId, payload)
+  const storeMemoryChange = useCallback(async (avatarId, request) => {
+    const memory = await request
     const revisions = await fetchAvatarMemoryRevisions(token, avatarId)
     setMemoryByAvatar((current) => ({ ...current, [avatarId]: memory }))
     setMemoryRevisionsByAvatar((current) => ({ ...current, [avatarId]: Array.isArray(revisions) ? revisions : [] }))
     return memory
   }, [token])
 
-  const resetMemory = useCallback(async (avatarId) => {
-    const memory = await resetAvatarMemory(token, avatarId)
-    const revisions = await fetchAvatarMemoryRevisions(token, avatarId)
-    setMemoryByAvatar((current) => ({ ...current, [avatarId]: memory }))
-    setMemoryRevisionsByAvatar((current) => ({ ...current, [avatarId]: Array.isArray(revisions) ? revisions : [] }))
-    return memory
-  }, [token])
+  const saveMemory = useCallback((avatarId, payload) => (
+    storeMemoryChange(avatarId, updateAvatarMemory(token, avatarId, payload))
+  ), [storeMemoryChange, token])
 
-  const compressMemory = useCallback(async (avatarId, payload) => {
-    const memory = await compressAvatarMemory(token, avatarId, payload)
-    const revisions = await fetchAvatarMemoryRevisions(token, avatarId)
-    setMemoryByAvatar((current) => ({ ...current, [avatarId]: memory }))
-    setMemoryRevisionsByAvatar((current) => ({ ...current, [avatarId]: Array.isArray(revisions) ? revisions : [] }))
-    return memory
-  }, [token])
+  const resetMemory = useCallback((avatarId) => (
+    storeMemoryChange(avatarId, resetAvatarMemory(token, avatarId))
+  ), [storeMemoryChange, token])
+
+  const compressMemory = useCallback((avatarId, payload) => (
+    storeMemoryChange(avatarId, compressAvatarMemory(token, avatarId, payload))
+  ), [storeMemoryChange, token])
 
   const loadProviderModelCatalog = useCallback(async (provider, options = {}) => {
     if (!token || !provider) {
@@ -495,10 +486,6 @@ export default function useWorkspace(token, user = null) {
     }
   }, [token])
 
-  const loadOpenRouterCatalog = useCallback(async (options = {}) => (
-    loadProviderModelCatalog('openrouter', options)
-  ), [loadProviderModelCatalog])
-
   const saveCredential = useCallback(async (payload) => {
     const credential = payload.credentialId
       ? await updateLlmCredential(token, payload.credentialId, payload)
@@ -513,25 +500,15 @@ export default function useWorkspace(token, user = null) {
     setCredentials((current) => removeById(current, credentialId))
   }, [token])
 
-  const loadTtsVoiceCatalog = useCallback(async (credentialId, options = {}) => {
-    if (!token || !credentialId) {
-      return []
-    }
-
-    if (!options.force && ttsVoicesByCredential[credentialId]) {
-      return ttsVoicesByCredential[credentialId]
-    }
-
-    const voices = await listTtsVoices(token, credentialId)
-    const normalizedVoices = Array.isArray(voices) ? voices : []
-
-    setTtsVoicesByCredential((current) => ({
-      ...current,
-      [credentialId]: normalizedVoices,
-    }))
-
-    return normalizedVoices
-  }, [token, ttsVoicesByCredential])
+  const loadTtsVoiceCatalog = useCallback((credentialId, options = {}) => {
+    if (!token || !credentialId) return Promise.resolve([])
+    const cached = cacheRef.current.ttsVoicesByCredential[credentialId]
+    if (!options.force && cached) return Promise.resolve(cached)
+    return runRequest(`voices:${credentialId}`, async () => {
+      const result = await listTtsVoices(token, credentialId)
+      return Array.isArray(result) ? result : []
+    }, (voices) => setTtsVoicesByCredential((current) => ({ ...current, [credentialId]: voices })))
+  }, [runRequest, token])
 
   const searchTtsVoiceLibrary = useCallback((credentialId, query = {}) => {
     if (!token || !credentialId) {
@@ -557,6 +534,7 @@ export default function useWorkspace(token, user = null) {
       : await createTtsCredential(token, payload)
 
     setTtsCredentials((current) => upsertById(current, credential))
+    setTtsVoicesByCredential((current) => omitKey(current, credential.id))
     return credential
   }, [token])
 
@@ -584,21 +562,24 @@ export default function useWorkspace(token, user = null) {
     streamAvatarTts(token, avatarId, payload, options)
   ), [token])
 
-  const sendChatMessage = useCallback(async (avatarId, payload) => {
-    const response = await sendAvatarChatMessage(token, avatarId, payload)
-    const conversation = response.conversation
-
+  const storeChatResult = useCallback((avatarId, response) => {
+    const { conversation, userMessage, assistantMessage } = response || {}
+    if (!conversation || !userMessage || !assistantMessage) return
     setConversationsByAvatar((current) => ({
       ...current,
       [avatarId]: upsertById(current[avatarId] || [], conversation),
     }))
     setMessagesByConversation((current) => ({
       ...current,
-      [conversation.id]: [...(current[conversation.id] || []), response.userMessage, response.assistantMessage],
+      [conversation.id]: [...(current[conversation.id] || []), userMessage, assistantMessage],
     }))
+  }, [])
 
+  const sendChatMessage = useCallback(async (avatarId, payload) => {
+    const response = await sendAvatarChatMessage(token, avatarId, payload)
+    storeChatResult(avatarId, response)
     return response
-  }, [token])
+  }, [storeChatResult, token])
 
   const streamChatMessage = useCallback(async (avatarId, payload, handlers = {}) => {
     let latestConversation = null
@@ -610,21 +591,7 @@ export default function useWorkspace(token, user = null) {
         handlers.onConversation?.(event)
       },
       onComplete: (event) => {
-        const conversation = event?.conversation
-        const assistantMessage = event?.assistantMessage
-        const userMessage = event?.userMessage || null
-
-        if (conversation && userMessage && assistantMessage) {
-          setConversationsByAvatar((current) => ({
-            ...current,
-            [avatarId]: upsertById(current[avatarId] || [], conversation),
-          }))
-          setMessagesByConversation((current) => ({
-            ...current,
-            [conversation.id]: [...(current[conversation.id] || []), userMessage, assistantMessage],
-          }))
-        }
-
+        storeChatResult(avatarId, event)
         handlers.onComplete?.(event)
       },
     })
@@ -634,7 +601,7 @@ export default function useWorkspace(token, user = null) {
     }
 
     return completion || { conversation: latestConversation }
-  }, [token])
+  }, [storeChatResult, token])
 
   const sharedAnimationGroups = useMemo(() => ({
     idle: sharedAnimations.filter((entry) => entry.kind === 'idle'),
@@ -682,7 +649,6 @@ export default function useWorkspace(token, user = null) {
     resetMemory,
     compressMemory,
     loadProviderModelCatalog,
-    loadOpenRouterCatalog,
     saveCredential,
     removeCredential,
     loadTtsVoiceCatalog,

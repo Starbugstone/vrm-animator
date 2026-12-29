@@ -1,3 +1,6 @@
+import { createViewerStage, STAGE_FLOOR_Y, STAGE_TOP_Y } from './lib/viewerStage.js'
+import { disposeObject3D } from './lib/disposeObject3D.js'
+import { startRenderLoop } from './lib/renderLoop.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -14,10 +17,6 @@ import {
 } from './lib/viewerMotionQueue.js'
 import { normalizeFacingYawDegrees } from './lib/avatarFacing.js'
 
-const STAGE_BASE_HEIGHT = 0.18
-const STAGE_BASE_Y = -0.1
-const STAGE_TOP_Y = 0.02
-const STAGE_FLOOR_Y = STAGE_BASE_Y - STAGE_BASE_HEIGHT / 2
 const TARGET_BODY_HEIGHT = 2.0
 const FOCUS_LERP = 0.3
 const FIT_HEIGHT_RATIO = 0.75
@@ -111,21 +110,6 @@ function measureAvatar(vrm, bounds) {
   }
 }
 
-function disposeMaterial(material) {
-  material?.dispose?.()
-}
-
-function disposeObject3D(root) {
-  root?.traverse((obj) => {
-    obj.geometry?.dispose?.()
-    if (Array.isArray(obj.material)) {
-      obj.material.forEach(disposeMaterial)
-    } else {
-      disposeMaterial(obj.material)
-    }
-  })
-}
-
 export default function useHologramViewer(canvasRef, options = {}) {
   const internalsRef = useRef(null)
   const runtimeOptionsRef = useRef(options)
@@ -196,8 +180,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
     let currentAvatarUrl = null
     let currentAvatarFacingYawRad = 0
     let currentMixer = null
-    let currentCommand = 'idle'
-    let commandTime = 0
+    let proceduralIdleTime = 0
     let loadVersion = 0
     let baseMotionRequestVersion = 0
     let overlayMotionRequestVersion = 0
@@ -443,7 +426,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
       }
 
       if (playbackMode === 'command') {
-        setViewerStatus(`Command: ${currentCommand}`)
+        setViewerStatus('Procedural idle')
       }
     }
 
@@ -584,6 +567,8 @@ export default function useHologramViewer(canvasRef, options = {}) {
       }
 
       const motionUrl = URL.createObjectURL(motion.file)
+      const avatar = currentVrm
+      const avatarVersion = loadVersion
 
       return new Promise((resolve, reject) => {
         const loader = new GLTFLoader()
@@ -593,6 +578,11 @@ export default function useHologramViewer(canvasRef, options = {}) {
           motionUrl,
           (gltf) => {
             URL.revokeObjectURL(motionUrl)
+            if (avatar !== currentVrm || avatarVersion !== loadVersion) {
+              disposeObject3D(gltf.scene)
+              reject(new Error('Avatar changed while loading motion'))
+              return
+            }
             const vrmAnimation = gltf.userData.vrmAnimations?.[0]
             if (!vrmAnimation) {
               reject(new Error('Unsupported action'))
@@ -856,100 +846,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
     controls.addEventListener('change', syncFramingStateFromCamera)
     syncFramingStateFromCamera()
 
-    scene.add(new THREE.AmbientLight(0xffffff, 1.15))
-
-    const keyLight = new THREE.DirectionalLight(0xa0f2ff, 2.2)
-    keyLight.position.set(3, 6, 4)
-    scene.add(keyLight)
-
-    const fill1 = new THREE.PointLight(0x3f6bff, 40, 9)
-    fill1.position.set(-3, 2, 2)
-    scene.add(fill1)
-
-    const fill2 = new THREE.PointLight(0x62ffff, 28, 8)
-    fill2.position.set(3, 4, -2)
-    scene.add(fill2)
-
-    const stage = new THREE.Group()
-    scene.add(stage)
-
-    // Slick modern desktop hologram base
-    const baseRadius = 1.4;
-    
-    // Core metallic cylinder
-    const baseCore = new THREE.Mesh(
-      new THREE.CylinderGeometry(baseRadius, baseRadius, STAGE_BASE_HEIGHT, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x111111,
-        metalness: 0.9,
-        roughness: 0.2,
-      }),
-    )
-    baseCore.position.y = STAGE_BASE_Y
-    stage.add(baseCore)
-
-    // Inner glowing ring/plate
-    const innerPlate = new THREE.Mesh(
-      new THREE.CylinderGeometry(baseRadius - 0.05, baseRadius - 0.05, STAGE_BASE_HEIGHT + 0.005, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x000000,
-        emissive: 0x00e5ff,
-        emissiveIntensity: 0.6,
-        metalness: 0.8,
-        roughness: 0.2,
-      }),
-    )
-    innerPlate.position.y = STAGE_BASE_Y
-    stage.add(innerPlate)
-
-    // Sleek top glass surface
-    const glassTop = new THREE.Mesh(
-      new THREE.CylinderGeometry(baseRadius, baseRadius, 0.01, 64),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x050505,
-        metalness: 0.9,
-        roughness: 0.05,
-        transparent: true,
-        opacity: 0.7,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.1,
-      }),
-    )
-    glassTop.position.y = STAGE_BASE_Y + (STAGE_BASE_HEIGHT / 2) + 0.005
-    stage.add(glassTop)
-
-    // Neon ring 1
-    const neonRing1 = new THREE.Mesh(
-      new THREE.TorusGeometry(baseRadius - 0.15, 0.005, 16, 100),
-      new THREE.MeshBasicMaterial({ color: 0x00e5ff }),
-    )
-    neonRing1.rotation.x = Math.PI / 2
-    neonRing1.position.y = STAGE_BASE_Y + (STAGE_BASE_HEIGHT / 2) + 0.01
-    stage.add(neonRing1)
-
-    // Neon ring 2
-    const neonRing2 = new THREE.Mesh(
-      new THREE.TorusGeometry(baseRadius - 0.3, 0.002, 16, 100),
-      new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.5 }),
-    )
-    neonRing2.rotation.x = Math.PI / 2
-    neonRing2.position.y = STAGE_BASE_Y + (STAGE_BASE_HEIGHT / 2) + 0.01
-    stage.add(neonRing2)
-
-    // Clean, subtle beam
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(baseRadius - 0.35, baseRadius - 0.35, 4, 64, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0x00e5ff,
-        transparent: true,
-        opacity: 0.03,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    )
-    beam.position.y = 2.0
-    stage.add(beam)
+    const { stage, update: updateStage } = createViewerStage(scene)
 
     const bone = (name) => currentVrm?.humanoid?.getNormalizedBoneNode(name) || null
 
@@ -1204,8 +1101,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
     const playAnimationFile = (file, label = file?.name || 'VRMA action', options = {}) => {
       if (!file) return false
 
-      currentCommand = 'idle'
-      commandTime = 0
+      proceduralIdleTime = 0
 
       return requestMotion({
         file,
@@ -1239,9 +1135,9 @@ export default function useHologramViewer(canvasRef, options = {}) {
       })
     }
 
-    const applyCommand = (dt) => {
+    const applyProceduralIdle = (dt) => {
       if (!currentVrm || playbackMode !== 'command') return
-      commandTime += dt
+      proceduralIdleTime += dt
 
       const hips = bone('hips')
       const spine = bone('spine')
@@ -1256,7 +1152,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
       const leftLowerLeg = bone('leftLowerLeg')
       const rightLowerLeg = bone('rightLowerLeg')
 
-      const t = commandTime
+      const t = proceduralIdleTime
 
       if (hips) {
         hips.position.y = originalHipsY + Math.sin(t * 2.2) * 0.01
@@ -1274,42 +1170,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
       if (leftLowerLeg) leftLowerLeg.rotation.set(0.04, 0, 0)
       if (rightLowerLeg) rightLowerLeg.rotation.set(0.04, 0, 0)
 
-      if (currentCommand === 'clap') {
-        if (leftUpperArm) leftUpperArm.rotation.set(-0.25, 0, 0.85)
-        if (rightUpperArm) rightUpperArm.rotation.set(-0.25, 0, -0.85)
-        if (leftLowerArm) leftLowerArm.rotation.set(-1.15 + Math.sin(t * 8) * 0.15, 0, 0)
-        if (rightLowerArm) rightLowerArm.rotation.set(-1.15 + Math.sin(t * 8) * 0.15, 0, 0)
-        if (chest) chest.rotation.set(0.08, 0, 0)
-      }
-
-      if (currentCommand === 'jump') {
-        const arc = Math.max(0, Math.sin((t % 1) * Math.PI))
-        if (hips) hips.position.y = originalHipsY + arc * 0.22
-        if (leftUpperArm) leftUpperArm.rotation.set(-0.9, 0, 0.25)
-        if (rightUpperArm) rightUpperArm.rotation.set(-0.9, 0, -0.25)
-        if (leftUpperLeg) leftUpperLeg.rotation.set(-0.35 + arc * 0.15, 0, 0)
-        if (rightUpperLeg) rightUpperLeg.rotation.set(-0.35 + arc * 0.15, 0, 0)
-      }
-
-      if (currentCommand === 'dance') {
-        if (hips) {
-          hips.position.y = originalHipsY + Math.max(0, Math.sin(t * 4)) * 0.05
-          hips.rotation.y = Math.sin(t * 2.8) * 0.2
-        }
-        if (chest) chest.rotation.set(Math.sin(t * 3.1) * 0.12, Math.sin(t * 2.8) * 0.24, Math.cos(t * 3.4) * 0.12)
-        if (leftUpperArm) leftUpperArm.rotation.set(-0.55 + Math.sin(t * 4.2) * 0.25, 0, 0.85 + Math.cos(t * 4) * 0.2)
-        if (rightUpperArm) rightUpperArm.rotation.set(-0.55 - Math.sin(t * 4.2) * 0.25, 0, -0.85 - Math.cos(t * 4) * 0.2)
-        if (leftLowerArm) leftLowerArm.rotation.set(-0.6 + Math.sin(t * 4.8) * 0.28, 0, 0)
-        if (rightLowerArm) rightLowerArm.rotation.set(-0.6 - Math.sin(t * 4.8) * 0.28, 0, 0)
-        if (leftUpperLeg) leftUpperLeg.rotation.set(Math.sin(t * 4) * 0.35, 0, 0)
-        if (rightUpperLeg) rightUpperLeg.rotation.set(Math.sin(t * 4 + Math.PI) * 0.35, 0, 0)
-      }
-
-      if (currentCommand === 'spin') {
-        if (currentVrm?.scene) currentVrm.scene.rotation.y += dt * 4.8
-        if (leftUpperArm) leftUpperArm.rotation.set(-0.65, 0, 1.05)
-        if (rightUpperArm) rightUpperArm.rotation.set(-0.65, 0, -1.05)
-      } else if (currentVrm?.scene) {
+      if (currentVrm.scene) {
         currentVrm.scene.rotation.y = THREE.MathUtils.lerp(
           currentVrm.scene.rotation.y,
           currentAvatarFacingYawRad,
@@ -1400,8 +1261,6 @@ export default function useHologramViewer(canvasRef, options = {}) {
     window.addEventListener('mousemove', onMouseMove)
     window.addEventListener('mouseup', onMouseUp)
 
-    let animationFrameId = 0
-
     const resize = () => {
       const width = container.clientWidth
       const height = container.clientHeight
@@ -1416,15 +1275,10 @@ export default function useHologramViewer(canvasRef, options = {}) {
     resize()
 
     const animate = () => {
-      animationFrameId = window.requestAnimationFrame(animate)
-      const dt = clock.getDelta()
+      const dt = Math.min(clock.getDelta(), 0.1)
       const t = clock.elapsedTime
 
-      neonRing1.rotation.z -= dt * 0.2
-      neonRing2.rotation.z += dt * 0.3
-      
-      innerPlate.material.emissiveIntensity = 0.5 + Math.sin(t * 3) * 0.15
-      beam.material.opacity = 0.02 + Math.sin(t * 2) * 0.015
+      updateStage(dt, t)
       updateAutoBlink(dt)
       if (currentMixer) {
         updateBaseTransitionWeights(dt)
@@ -1479,7 +1333,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
         }
       }
       if (playbackMode !== 'motion') {
-        applyCommand(dt)
+        applyProceduralIdle(dt)
       }
       controls.update()
       camera.updateMatrixWorld(true)
@@ -1492,7 +1346,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
       renderer.render(scene, camera)
     }
 
-    animate()
+    const stopRenderLoop = startRenderLoop(animate, container)
 
     internalsRef.current = {
       getRuntimeSnapshot: () => buildRuntimeSnapshot(),
@@ -1507,13 +1361,6 @@ export default function useHologramViewer(canvasRef, options = {}) {
         thinkingIndicatorEnabled = Boolean(enabled)
         thinkingBubbleService.setEnabled(thinkingIndicatorEnabled)
         notifyRuntimeStateChange()
-      },
-      setCommand: (nextCommand) => {
-        stopCurrentAnimation({ resetPose: true })
-        playbackMode = 'command'
-        currentCommand = nextCommand
-        commandTime = 0
-        setViewerStatus(`Command: ${nextCommand}`)
       },
       setFramingValue: (key, value) => {
         const numericValue = Number(value)
@@ -1547,7 +1394,10 @@ export default function useHologramViewer(canvasRef, options = {}) {
     }
 
     return () => {
-      window.cancelAnimationFrame(animationFrameId)
+      loadVersion += 1
+      baseMotionRequestVersion += 1
+      overlayMotionRequestVersion += 1
+      stopRenderLoop()
       resizeObserver.disconnect()
       controls.removeEventListener('change', syncFramingStateFromCamera)
       controls.dispose()
@@ -1599,10 +1449,6 @@ export default function useHologramViewer(canvasRef, options = {}) {
     internalsRef.current?.setThinkingIndicatorEnabled?.(enabled)
   }, [])
 
-  const setCommand = useCallback((command) => {
-    internalsRef.current?.setCommand(command)
-  }, [])
-
   const setFramingValue = useCallback((key, value) => {
     internalsRef.current?.setFramingValue(key, value)
   }, [])
@@ -1624,7 +1470,6 @@ export default function useHologramViewer(canvasRef, options = {}) {
     playOverlayAnimationFile,
     stopOverlayAnimation,
     setThinkingIndicatorEnabled,
-    setCommand,
     setFramingValue,
     setViewerOption,
     getRuntimeSnapshot,

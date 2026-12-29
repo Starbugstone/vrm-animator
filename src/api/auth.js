@@ -3,6 +3,7 @@ import { apiRequest } from './client'
 export function registerUser(payload) {
   return apiRequest('/api/register', {
     method: 'POST',
+    anonymous: true,
     json: payload,
   })
 }
@@ -10,6 +11,7 @@ export function registerUser(payload) {
 export function loginUser(payload) {
   return apiRequest('/api/login_check', {
     method: 'POST',
+    anonymous: true,
     json: payload,
   })
 }
@@ -17,6 +19,7 @@ export function loginUser(payload) {
 export function refreshAuthToken(refreshToken) {
   return apiRequest('/api/token/refresh', {
     method: 'POST',
+    anonymous: true,
     json: { refreshToken },
     skipAuthRefresh: true,
   })
@@ -25,6 +28,7 @@ export function refreshAuthToken(refreshToken) {
 export function loginWithGoogle(idToken) {
   return apiRequest('/api/auth/google', {
     method: 'POST',
+    anonymous: true,
     json: { idToken },
   })
 }
