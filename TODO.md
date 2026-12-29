@@ -93,7 +93,7 @@ This baseline has been verified against the current repository. The next phase s
 - keep broadening language matching in the ElevenLabs picker as more real-world metadata variants show up, especially labels that use full language names instead of locale codes
 - decide whether more ElevenLabs controls should live at the credential level, avatar level, or stay hidden for first-time users
 - add STT after TTS
-- harden the new four-view hologram path around real hardware use: confirm the 10-inch prism orientation, add offset tuning, and keep main-viewer-to-projection sync reliable now that the projection tab mirrors live base and overlay motion, vertically flips all four panels, centers the four-view cross on the prism dot instead of the screen grid, exposes a center alignment dot, and supports fullscreen launch plus an in-tab exit control
+- harden the new four-view hologram path around real hardware use: confirm the 10-inch prism orientation, add offset tuning, and keep main-viewer-to-projection sync reliable now that the projection tab mirrors live base and overlay motion, vertically flips all four panels, centers the four-view cross on the prism dot instead of the screen grid, removes the decorative stage and beam from the prism export, exposes a center alignment dot, supports fullscreen launch plus an in-tab exit control, and lets power users rotate the whole projection layout in 90-degree steps
 
 ## Cleanup Checkpoint — 2026-09-08
 

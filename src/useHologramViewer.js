@@ -141,7 +141,8 @@ export default function useHologramViewer(canvasRef, options = {}) {
     renderer.outputColorSpace = THREE.SRGBColorSpace
 
     const scene = new THREE.Scene()
-    scene.fog = new THREE.Fog(0x040816, 12, 30)
+    const showStage = runtimeOptionsRef.current?.showStage !== false
+    scene.fog = showStage ? new THREE.Fog(0x040816, 12, 30) : null
     const thinkingBubbleService = createThinkingBubbleService({ scene })
 
     const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100)
@@ -846,7 +847,7 @@ export default function useHologramViewer(canvasRef, options = {}) {
     controls.addEventListener('change', syncFramingStateFromCamera)
     syncFramingStateFromCamera()
 
-    const { stage, update: updateStage } = createViewerStage(scene)
+    const { stage, update: updateStage } = createViewerStage(scene, { showStage })
 
     const bone = (name) => currentVrm?.humanoid?.getNormalizedBoneNode(name) || null
 

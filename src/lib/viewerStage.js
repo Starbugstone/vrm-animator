@@ -5,8 +5,8 @@ const STAGE_BASE_Y = -0.1
 export const STAGE_TOP_Y = 0.02
 export const STAGE_FLOOR_Y = STAGE_BASE_Y - STAGE_BASE_HEIGHT / 2
 
-export function createViewerStage(scene) {
-  scene.add(new THREE.AmbientLight(0xffffff, 1.15))
+export function createViewerStage(scene, { showStage = true } = {}) {
+  scene.add(new THREE.AmbientLight(0xffffff, showStage ? 1.15 : 1.05))
 
   const keyLight = new THREE.DirectionalLight(0xa0f2ff, 2.2)
   keyLight.position.set(3, 6, 4)
@@ -22,6 +22,8 @@ export function createViewerStage(scene) {
 
   const stage = new THREE.Group()
   scene.add(stage)
+
+  if (!showStage) return { stage, update() {} }
 
   // Slick modern desktop hologram base
   const baseRadius = 1.4;

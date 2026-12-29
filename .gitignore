@@ -5,3 +5,6 @@ dist/
 backend/.env.local
 # Docker
 .docker/data/
+# Local third-party avatars and motions; most may not be redistributed
+/vrm/
+/vrma/
